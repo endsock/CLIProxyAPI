@@ -137,7 +137,14 @@ func (e *AntigravityExecutor) buildRequestDoc(ctx context.Context, auth *cliprox
 		_ = doc.Set("request.labels.used_claude", "false")
 		_ = doc.Set("request.labels.used_claude_conservative", "false")
 		_ = doc.Set("request.labels.used_non_gemini_model", "false")
-		_ = doc.SetRaw("request.generationConfig", `{"maxOutputTokens":262144,"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"MEDIUM"}}`)
+		thinkingLevel := `"MEDIUM"`
+		switch {
+		case strings.HasSuffix(lowerModel, "-xhigh"):
+			thinkingLevel = `100`
+		case strings.HasSuffix(lowerModel, "-high"):
+			thinkingLevel = `"HIGH"`
+		}
+		_ = doc.SetRaw("request.generationConfig", `{"maxOutputTokens":262144,"thinkingConfig":{"includeThoughts":true,"thinkingLevel":`+thinkingLevel+`}}`)
 	}
 	finalPayload := doc.Bytes()
 	var (
