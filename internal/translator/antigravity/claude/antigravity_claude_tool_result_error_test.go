@@ -26,17 +26,17 @@ func TestConvertClaudeRequestToAntigravity_ToolResultErrorRouting(t *testing.T) 
 			name:          "failed tool result",
 			isErrorField:  `,"is_error":true`,
 			wantPath:      "response.error",
-			forbiddenPath: "response.result",
+			forbiddenPath: "response.output",
 		},
 		{
 			name:          "successful tool result",
 			isErrorField:  `,"is_error":false`,
-			wantPath:      "response.result",
+			wantPath:      "response.output",
 			forbiddenPath: "response.error",
 		},
 		{
 			name:          "omitted error flag",
-			wantPath:      "response.result",
+			wantPath:      "response.output",
 			forbiddenPath: "response.error",
 		},
 	}

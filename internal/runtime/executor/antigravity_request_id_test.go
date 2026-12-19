@@ -44,13 +44,13 @@ func TestAntigravityRequestIDFromSessionHeader(t *testing.T) {
 	const sessionID = "e061e982-b6ae-4518-acb6-d9437bc684b0"
 	var fixedUUID string
 	for _, tc := range []struct {
-		name   string
-		model  string
-		stream bool
+		name, model, thinkingLevel string
+		stream                     bool
 	}{
-		{name: "non-stream", model: "gemini-3-flash"},
-		{name: "non-stream via stream", model: "gemini-3-pro"},
-		{name: "stream", model: "gemini-3-flash", stream: true},
+		{name: "non-stream", model: "gemini-3-flash", thinkingLevel: `"MEDIUM"`},
+		{name: "non-stream via stream", model: "gemini-3-pro", thinkingLevel: `"MEDIUM"`},
+		{name: "stream high", model: "gemini-3.8-flash-high", thinkingLevel: `"HIGH"`, stream: true},
+		{name: "stream xhigh", model: "gemini-3.8-flash-xhigh", thinkingLevel: `100`, stream: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			request := cliproxyexecutor.Request{
@@ -62,13 +62,19 @@ func TestAntigravityRequestIDFromSessionHeader(t *testing.T) {
 				Headers:      http.Header{"Session-Id": []string{sessionID}},
 			}
 			before := time.Now().UnixMilli()
+			var errExecute error
 			if tc.stream {
-				_, _ = executor.ExecuteStream(context.Background(), auth, request, opts)
+				_, errExecute = executor.ExecuteStream(t.Context(), auth, request, opts)
 			} else {
-				_, _ = executor.Execute(context.Background(), auth, request, opts)
+				_, errExecute = executor.Execute(t.Context(), auth, request, opts)
 			}
 			after := time.Now().UnixMilli()
-			body := <-bodies
+			var body []byte
+			select {
+			case body = <-bodies:
+			default:
+				t.Fatalf("upstream request not received: %v", errExecute)
+			}
 			parts := strings.Split(ojson.GetBytes(body, "requestId").String(), "/")
 			if len(parts) != 5 || parts[0] != "agent" || parts[1] != sessionID {
 				t.Fatalf("unexpected requestId: %s", ojson.GetBytes(body, "requestId").String())
@@ -104,7 +110,7 @@ func TestAntigravityRequestIDFromSessionHeader(t *testing.T) {
 				t.Errorf("unexpected execution or step label: %s", labels.Raw)
 			}
 			generation := ojson.GetBytes(body, "request.generationConfig")
-			if generation.Get("maxOutputTokens").Int() != 262144 || !generation.Get("thinkingConfig.includeThoughts").Bool() || generation.Get("thinkingConfig.thinkingLevel").String() != "MEDIUM" || generation.Get("temperature").Exists() {
+			if generation.Get("maxOutputTokens").Int() != 262144 || !generation.Get("thinkingConfig.includeThoughts").Bool() || generation.Get("thinkingConfig.thinkingLevel").Raw != tc.thinkingLevel || generation.Get("temperature").Exists() {
 				t.Errorf("unexpected generationConfig: %s", generation.Raw)
 			}
 		})
@@ -133,7 +139,7 @@ func TestAntigravityRequestIDClaudeMetadata(t *testing.T) {
 			"project_id":   "test-project",
 		},
 	}
-	const sessionID = "e061e982-b6ae-4518-acb6-d9437bc684b0"
+	const sessionID = "b81b9206-f9da-4a25-83fc-766c937985bb"
 	const claudePayload = `{"metadata":{"user_id":"{\"session_id\":\"` + sessionID + `\"}"},"max_tokens":1024,"messages":[{"role":"user","content":"hello"}]}`
 	const legacyPayload = `{"metadata":{"user_id":"user_abc_session_` + sessionID + `"},"max_tokens":1024,"messages":[{"role":"user","content":"hello"}]}`
 	const noMetadata = `{"max_tokens":1024,"messages":[{"role":"user","content":"hello"}]}`
@@ -198,6 +204,29 @@ func TestAntigravityRequestIDClaudeMetadata(t *testing.T) {
 				t.Fatalf("requestId = %q, want session %q and its derived UUID", requestID, tc.want)
 			}
 		})
+	}
+}
+
+func TestAntigravityRequestIDIsolatedAcrossCredentials(t *testing.T) {
+	executor := NewAntigravityExecutor(&config.Config{})
+	sessionID := uuid.NewString()
+	ctx := withAntigravityRequestSessionID(t.Context(), sessionID)
+	const payload = `{"request":{"contents":[{"role":"user","parts":[{"text":"hello"}]}]}}`
+	build := func(authID string) ojson.Result {
+		t.Helper()
+		auth := &cliproxyauth.Auth{ID: authID, Metadata: map[string]any{"project_id": "test-project"}}
+		_, wire, err := executor.buildRequestDoc(ctx, auth, "token", "gemini-3-flash", ojson.NewDocString(payload), false, "", "https://example.com")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ojson.ParseBytes(wire)
+	}
+	first := build(t.Name() + "/first")
+	second := build(t.Name() + "/second")
+	cascade := second.Get("request.labels.cascade_id").String()
+	if first.Get("request.labels.cascade_id").String() != sessionID || cascade == "" || cascade == sessionID ||
+		!strings.HasPrefix(second.Get("requestId").String(), "agent/"+cascade+"/") {
+		t.Fatalf("CLI cascade must be retained for its owner and remapped for another credential: first=%q second=%q", first.Get("requestId").String(), second.Get("requestId").String())
 	}
 }
 

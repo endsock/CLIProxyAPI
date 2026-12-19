@@ -23,10 +23,12 @@ func TestAntigravityMergeCompatibilityHTTP(t *testing.T) {
 		{"claude-sonnet-4-6", ""},
 		{"gemini-3.8-flash-high", "pi (test)"},
 		{"claude-sonnet-4-6", "pi (test)"},
+		{"gemini-3.8-flash-high", "claude-cli (test)"},
+		{"claude-sonnet-4-6", "claude-cli (test)"},
 	} {
-		model, expectedName := testCase.model, "Bash"
-		if testCase.agent != "" {
-			expectedName = "bash"
+		model, expectedName := testCase.model, "bash"
+		if strings.Contains(testCase.agent, "claude") {
+			expectedName = "Bash"
 		}
 		for _, stream := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/agent=%s/stream=%t", model, testCase.agent, stream), func(t *testing.T) {
@@ -108,8 +110,9 @@ func TestAntigravityMergeCompatibilityHTTP(t *testing.T) {
 				if !strings.Contains(gjson.GetBytes(body, "request.tools").Raw, `"list_dir"`) || !strings.Contains(gjson.GetBytes(body, "request.tools").Raw, `"mcp__test__call"`) {
 					t.Fatalf("upstream lost native tools or MCP: %s", body)
 				}
-				if gjson.GetBytes(body, "request.systemInstruction.parts.1.text").String() != "merge-compatible prompt" {
-					t.Fatalf("upstream lost extra prompt: %s", body)
+				system := gjson.GetBytes(body, "request.systemInstruction.parts.0.text").String()
+				if !strings.Contains(system, "<RULE[user_global]>\nmerge-compatible prompt\n</RULE[user_global]>") {
+					t.Fatalf("upstream lost extra prompt: %q", system)
 				}
 			})
 		}

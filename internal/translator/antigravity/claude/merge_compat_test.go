@@ -24,9 +24,9 @@ func TestMergeCompatibilityToolResultRefsAndErrors(t *testing.T) {
 				t.Fatalf("invalid JSON: %s", output)
 			}
 			response := gjson.GetBytes(output, "request.contents.1.parts.0.functionResponse.response")
-			key, absent := "result", "error"
+			key, absent := "output", "error"
 			if failed {
-				key, absent = "error", "result"
+				key, absent = "error", "output"
 			}
 			value := response.Get(key)
 			if value.Type != gjson.String || !strings.Contains(value.String(), `"$ref"`) || response.Get(absent).Exists() {
