@@ -164,6 +164,13 @@ func (h *ClaudeCodeAPIHandler) ClaudeModels(c *gin.Context) {
 	h.WriteModelListResponse(c, h.HandlerType(), claudemodels.BuildResponse(h.Models(), disableCloaking))
 }
 
+func (h *ClaudeCodeAPIHandler) messagesContext(c *gin.Context) (context.Context, handlers.APIHandlerCancelFunc) {
+	ctx := handlers.WithPinnedAuthID(context.Background(), c.GetHeader("X-Auth-ID"))
+	// The routing header is local to the proxy, not part of the upstream request.
+	c.Request.Header.Del("X-Auth-ID")
+	return h.GetContextWithCancel(h, c, ctx)
+}
+
 // handleNonStreamingResponse handles non-streaming content generation requests for Claude models.
 // This function processes the request synchronously and returns the complete generated
 // response in a single API call. It supports various generation parameters and
@@ -176,7 +183,7 @@ func (h *ClaudeCodeAPIHandler) ClaudeModels(c *gin.Context) {
 func (h *ClaudeCodeAPIHandler) handleNonStreamingResponse(c *gin.Context, rawJSON []byte) {
 	c.Header("Content-Type", "application/json")
 	alt := h.GetAlt(c)
-	cliCtx, cliCancel := h.GetContextWithCancel(h, c, context.Background())
+	cliCtx, cliCancel := h.messagesContext(c)
 	stopKeepAlive := h.StartNonStreamingKeepAlive(c, cliCtx)
 
 	modelName := strings.Clone(ojson.GetBytesNoCopy(rawJSON, "model").String())
@@ -240,7 +247,7 @@ func (h *ClaudeCodeAPIHandler) handleStreamingResponse(c *gin.Context, rawJSON [
 
 	// Create a cancellable context for the backend client request
 	// This allows proper cleanup and cancellation of ongoing requests
-	cliCtx, cliCancel := h.GetContextWithCancel(h, c, context.Background())
+	cliCtx, cliCancel := h.messagesContext(c)
 
 	setSSEHeaders := func() {
 		c.Header("Content-Type", "text/event-stream")
